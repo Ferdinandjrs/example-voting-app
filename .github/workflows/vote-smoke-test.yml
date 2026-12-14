@@ -1,0 +1,81 @@
+name: Vote App Docker Smoke Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  docker-smoke-test:
+    name: Build & Verify Vote Container HTTP 200
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout pull request code
+        uses: actions/checkout@v4
+
+      - name: Record environment & baseline commit versions
+        run: |
+          echo "Tested Commit: $(git rev-parse HEAD)"
+          docker --version
+          curl --version | head -n 1
+
+      - name: Build vote application Docker image
+        run: |
+          docker build -f ./vote/Dockerfile -t vote-app:pr-${{ github.event.number }} ./vote
+
+      - name: Start vote container and run HTTP 200 smoke test
+        id: smoke_test
+        run: |
+          CONTAINER_NAME="vote-smoke-${{ github.run_id }}"
+          HOST_PORT=8080
+
+          echo "Starting container ${CONTAINER_NAME}..."
+          docker run -d --name "${CONTAINER_NAME}" -p "${HOST_PORT}:80" "vote-app:pr-${{ github.event.number }}"
+
+          echo "Waiting for application to return HTTP 200 on http://localhost:${HOST_PORT}/ ..."
+          MAX_ATTEMPTS=15
+          SLEEP_SECONDS=2
+          SUCCESS=false
+
+          for attempt in $(seq 1 ${MAX_ATTEMPTS}); do
+            # Check if container is still running
+            if [ "$(docker inspect -f '{{.State.Running}}' "${CONTAINER_NAME}" 2>/dev/null)" != "true" ]; then
+              echo "ERROR: Container exited prematurely on attempt ${attempt}."
+              break
+            fi
+
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://localhost:${HOST_PORT}/" || echo "000")
+            echo "Attempt ${attempt}/${MAX_ATTEMPTS}: HTTP status = ${HTTP_STATUS}"
+
+            if [ "${HTTP_STATUS}" = "200" ]; then
+              echo "Smoke test passed! Vote application responded with HTTP 200."
+              SUCCESS=true
+              break
+            fi
+
+            sleep ${SLEEP_SECONDS}
+          done
+
+          if [ "${SUCCESS}" != "true" ]; then
+            echo "::error::Smoke test failed: Vote container did not return HTTP 200 within $((MAX_ATTEMPTS * SLEEP_SECONDS)) seconds."
+            exit 1
+          fi
+
+      - name: Capture container logs on failure
+        if: failure()
+        run: |
+          CONTAINER_NAME="vote-smoke-${{ github.run_id }}"
+          echo "=== Container Status ==="
+          docker ps -a --filter "name=${CONTAINER_NAME}" || true
+          echo "=== Container Logs ==="
+          docker logs "${CONTAINER_NAME}" || true
+
+      - name: Clean up test container and image
+        if: always()
+        run: |
+          CONTAINER_NAME="vote-smoke-${{ github.run_id }}"
+          docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+          docker rmi -f "vote-app:pr-${{ github.event.number }}" >/dev/null 2>&1 || true
