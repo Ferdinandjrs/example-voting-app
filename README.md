@@ -20,7 +20,21 @@ This pull-request CI workflow (`.github/workflows/vote-smoke-test.yml`) verifies
   docker run -d --name vote-smoke-local -p 8080:80 vote-app:local
   curl -i http://localhost:8080/
   docker logs vote-smoke-local
-  docker rm -f vote-smoke-local
+  docker rm -f vote-smoke-local  ```
+
+# One Key Limitation
+This smoke test only verifies that the vote web container starts up and serves HTTP 200 on its root path (/). It intentionally does not provision Redis or test end-to-end vote submission (POST /), so downstream integration failures (such as Redis connection errors when casting a vote) are outside the scope of this single-container check.
+
+Tested Baseline & Environment Versions
+Upstream Baseline Commit: 63e9150ca17af4ed05880d4245e486481f73fcb4
+
+PR Workflow Commit: 017aa28 (tested on PR merge commit 6231e366a00ecb1bce98588b918ca7fa28d37a5a, followed by final README version update on assessment-ci)
+
+Runner OS: ubuntu-24.04 (GitHub-hosted)
+
+Docker Version: Docker version 28.0.4, build b8034c0
+
+curl Version: curl 8.5.0
 
 
 
